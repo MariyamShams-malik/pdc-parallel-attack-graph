@@ -1,0 +1,20 @@
+﻿# Compiled binaries and object files
+build/
+*.o
+*.so
+*.out
+*.exe
+
+# Large generated graph datasets
+data/*.edgelist
+data/*.json
+*.bin
+
+# Python & IDE files
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
