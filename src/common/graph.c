@@ -164,3 +164,97 @@ void graph_free(CSRGraph *g) {
     free(g->nodes);
     memset(g, 0, sizeof(CSRGraph));
 }
+
+#define CSRBIN_MAGIC 0x43535231U
+
+int graph_save_bin(const char *bin_path, const CSRGraph *g) {
+    if (!g || g->num_nodes <= 0) return -1;
+    FILE *fp = fopen(bin_path, "wb");
+    if (!fp) return -1;
+
+    uint32_t magic = CSRBIN_MAGIC;
+    if (fwrite(&magic, sizeof(uint32_t), 1, fp) != 1 ||
+        fwrite(&g->num_nodes, sizeof(int), 1, fp) != 1 ||
+        fwrite(&g->num_edges, sizeof(long long), 1, fp) != 1) {
+        fclose(fp);
+        return -1;
+    }
+
+    size_t e_sz = (size_t)(g->num_edges > 0 ? g->num_edges : 1);
+    if (fwrite(g->row_ptr, sizeof(long long), (size_t)(g->num_nodes + 1), fp) != (size_t)(g->num_nodes + 1) ||
+        fwrite(g->col_idx, sizeof(int), e_sz, fp) != e_sz ||
+        fwrite(g->edge_type, sizeof(uint8_t), e_sz, fp) != e_sz ||
+        fwrite(g->nodes, sizeof(NodeMeta), (size_t)g->num_nodes, fp) != (size_t)g->num_nodes) {
+        fclose(fp);
+        return -1;
+    }
+
+    fclose(fp);
+    return 0;
+}
+
+int graph_load_bin(const char *bin_path, CSRGraph *g) {
+    memset(g, 0, sizeof(CSRGraph));
+    FILE *fp = fopen(bin_path, "rb");
+    if (!fp) return -1;
+
+    uint32_t magic = 0;
+    if (fread(&magic, sizeof(uint32_t), 1, fp) != 1 || magic != CSRBIN_MAGIC) {
+        fclose(fp);
+        return -1;
+    }
+    if (fread(&g->num_nodes, sizeof(int), 1, fp) != 1 ||
+        fread(&g->num_edges, sizeof(long long), 1, fp) != 1 ||
+        g->num_nodes <= 0) {
+        fclose(fp);
+        return -1;
+    }
+
+    size_t e_sz = (size_t)(g->num_edges > 0 ? g->num_edges : 1);
+    g->row_ptr = (long long *)malloc((size_t)(g->num_nodes + 1) * sizeof(long long));
+    g->col_idx = (int *)malloc(e_sz * sizeof(int));
+    g->edge_type = (uint8_t *)malloc(e_sz * sizeof(uint8_t));
+    g->nodes = (NodeMeta *)malloc((size_t)g->num_nodes * sizeof(NodeMeta));
+
+    if (!g->row_ptr || !g->col_idx || !g->edge_type || !g->nodes) {
+        fclose(fp);
+        graph_free(g);
+        return -1;
+    }
+
+    if (fread(g->row_ptr, sizeof(long long), (size_t)(g->num_nodes + 1), fp) != (size_t)(g->num_nodes + 1) ||
+        fread(g->col_idx, sizeof(int), e_sz, fp) != e_sz ||
+        fread(g->edge_type, sizeof(uint8_t), e_sz, fp) != e_sz ||
+        fread(g->nodes, sizeof(NodeMeta), (size_t)g->num_nodes, fp) != (size_t)g->num_nodes) {
+        fclose(fp);
+        graph_free(g);
+        return -1;
+    }
+
+    fclose(fp);
+    return 0;
+}
+
+int graph_load_auto(const char *dir_path, CSRGraph *g) {
+    char bin_path[512];
+    snprintf(bin_path, sizeof(bin_path), "%s/graph.csrbin", dir_path);
+
+    if (graph_load_bin(bin_path, g) == 0) {
+        return 0;
+    }
+    if (graph_load(dir_path, g) == 0) {
+        graph_save_bin(bin_path, g);
+        return 0;
+    }
+    return -1;
+}
+
+int graph_find_node_by_name(const CSRGraph *g, const char *name) {
+    if (!g || !name) return -1;
+    for (int i = 0; i < g->num_nodes; i++) {
+        if (strcmp(g->nodes[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}

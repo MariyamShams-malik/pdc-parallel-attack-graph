@@ -48,12 +48,15 @@ int seq_bfs_reachability(const CSRGraph *g, int source_id, long long *out_edges_
     return reachable;
 }
 
-PathResult seq_bfs_shortest_hvt(const CSRGraph *g, int source_id) {
+static PathResult seq_bfs_shortest_impl(const CSRGraph *g, int source_id, int target_id) {
     PathResult res;
     memset(&res, 0, sizeof(PathResult));
     res.target_id = -1;
 
     if (!g || source_id < 0 || source_id >= g->num_nodes) {
+        return res;
+    }
+    if (target_id >= g->num_nodes) {
         return res;
     }
 
@@ -83,7 +86,8 @@ PathResult seq_bfs_shortest_hvt(const CSRGraph *g, int source_id) {
         int u = queue[head++];
         res.nodes_visited++;
 
-        if (u != source_id && g->nodes[u].is_hvt) {
+        if ((target_id >= 0 && u == target_id) ||
+            (target_id < 0 && u != source_id && g->nodes[u].is_hvt)) {
             found_target = u;
             break;
         }
@@ -130,6 +134,20 @@ PathResult seq_bfs_shortest_hvt(const CSRGraph *g, int source_id) {
     free(parent_edge);
     free(queue);
     return res;
+}
+
+PathResult seq_bfs_shortest_hvt(const CSRGraph *g, int source_id) {
+    return seq_bfs_shortest_impl(g, source_id, -1);
+}
+
+PathResult seq_bfs_shortest_pair(const CSRGraph *g, int source_id, int target_id) {
+    if (target_id < 0) {
+        PathResult empty;
+        memset(&empty, 0, sizeof(PathResult));
+        empty.target_id = -1;
+        return empty;
+    }
+    return seq_bfs_shortest_impl(g, source_id, target_id);
 }
 
 BatchResult seq_multi_source_hvt(const CSRGraph *g, const int *sources, int num_sources) {

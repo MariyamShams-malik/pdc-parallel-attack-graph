@@ -41,12 +41,23 @@ typedef struct {
 } BatchResult;
 
 int graph_load(const char *dir_path, CSRGraph *g);
+int graph_save_bin(const char *bin_path, const CSRGraph *g);
+int graph_load_bin(const char *bin_path, CSRGraph *g);
+int graph_load_auto(const char *dir_path, CSRGraph *g);
 void graph_free(CSRGraph *g);
+int graph_find_node_by_name(const CSRGraph *g, const char *name);
 const char *edge_type_str(uint8_t etype);
 
 int seq_bfs_reachability(const CSRGraph *g, int source_id, long long *out_edges_inspected);
 PathResult seq_bfs_shortest_hvt(const CSRGraph *g, int source_id);
+PathResult seq_bfs_shortest_pair(const CSRGraph *g, int source_id, int target_id);
 BatchResult seq_multi_source_hvt(const CSRGraph *g, const int *sources, int num_sources);
+
+int omp_bfs_reachability(const CSRGraph *g, int source_id, int num_threads, long long *out_edges_inspected);
+PathResult omp_bfs_shortest_hvt(const CSRGraph *g, int source_id, int num_threads);
+PathResult omp_bfs_shortest_pair(const CSRGraph *g, int source_id, int target_id, int num_threads);
+BatchResult omp_multi_source_hvt(const CSRGraph *g, const int *sources, int num_sources, int num_threads);
+
 void path_result_free(PathResult *res);
 
 #endif
