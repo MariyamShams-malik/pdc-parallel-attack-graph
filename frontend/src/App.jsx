@@ -1,0 +1,493 @@
+import React, { useEffect, useState } from 'react'
+import PathVisualizer from './components/PathVisualizer.jsx'
+import ScalingCharts from './components/ScalingCharts.jsx'
+
+export default function App() {
+  const [datasets, setDatasets] = useState([])
+  const [selectedDs, setSelectedDs] = useState('large')
+  const [threads, setThreads] = useState(8)
+  const [mode, setMode] = useState('both')
+  const [batchQueries, setBatchQueries] = useState(1000)
+
+  const [showImport, setShowImport] = useState(false)
+  const [customName, setCustomName] = useState('')
+  const [uploadFiles, setUploadFiles] = useState([])
+  const [importing, setImporting] = useState(false)
+  const [importMsg, setImportMsg] = useState('')
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState([])
+  const [sourceId, setSourceId] = useState('')
+  const [targetId, setTargetId] = useState('')
+
+  const [pathResult, setPathResult] = useState(null)
+  const [batchResult, setBatchResult] = useState(null)
+  const [telemetry, setTelemetry] = useState([])
+  const [scaling, setScaling] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const fetchDatasets = async () => {
+    const res = await fetch('/api/datasets')
+    if (res.ok) {
+      const dsData = await res.json()
+      setDatasets(dsData)
+      return dsData
+    }
+    return []
+  }
+
+  const fetchTelemetry = async () => {
+    const res = await fetch('/api/telemetry?limit=20')
+    if (res.ok) setTelemetry(await res.json())
+  }
+
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const [dsData, scRes] = await Promise.all([
+          fetchDatasets(),
+          fetch('/api/scaling'),
+        ])
+        if (dsData.length > 0 && !dsData.some((d) => d.name === 'large')) {
+          setSelectedDs(dsData[0].name)
+        }
+        if (scRes.ok) setScaling(await scRes.json())
+        await fetchTelemetry()
+      } catch (e) {
+        setError('Backend unreachable. Start FastAPI on port 8000.')
+      }
+    })()
+  }, [])
+
+  const handleUploadDataset = async (e) => {
+    e.preventDefault()
+    if (!customName.trim() || uploadFiles.length === 0) {
+      setError('Provide a dataset name and select BloodHound .json, .zip, or .edgelist files.')
+      return
+    }
+    setImporting(true)
+    setError('')
+    setImportMsg('')
+    try {
+      const form = new FormData()
+      form.append('name', customName.trim())
+      for (const file of uploadFiles) {
+        form.append('files', file)
+      }
+      const res = await fetch('/api/datasets/upload', {
+        method: 'POST',
+        body: form,
+      })
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}))
+        throw new Error(errBody.detail || 'Upload failed')
+      }
+      const created = await res.json()
+      await fetchDatasets()
+      setSelectedDs(created.name)
+      setSourceId('')
+      setTargetId('')
+      setSearchResults([])
+      setImportMsg(`Imported "${created.name}" (${created.num_nodes.toLocaleString()} nodes, ${created.num_edges.toLocaleString()} edges).`)
+      setCustomName('')
+      setUploadFiles([])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const handleSearchNodes = async () => {
+    setError('')
+    const res = await fetch(
+      `/api/nodes?dataset=${encodeURIComponent(selectedDs)}&q=${encodeURIComponent(searchQuery)}&limit=20`
+    )
+    if (res.ok) {
+      setSearchResults(await res.json())
+    }
+  }
+
+  const runPathAnalysis = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const payload = {
+        dataset: selectedDs,
+        source_id: sourceId !== '' ? Number(sourceId) : null,
+        target_id: targetId !== '' ? Number(targetId) : null,
+        mode,
+        threads: Number(threads),
+      }
+      const res = await fetch('/api/analyze/path', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) throw new Error(await res.text())
+      setPathResult(await res.json())
+      await fetchTelemetry()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const runBatchAnalysis = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch('/api/analyze/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataset: selectedDs,
+          queries: Number(batchQueries),
+          threads: Number(threads),
+          mode,
+        }),
+      })
+      if (!res.ok) throw new Error(await res.text())
+      setBatchResult(await res.json())
+      await fetchTelemetry()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const activeDs = datasets.find((d) => d.name === selectedDs)
+
+  return (
+    <div className="shell">
+      <header className="masthead">
+        <div>
+          <div className="masthead-kicker">CS-426 · C11 + OpenMP CSR Backbone</div>
+          <h1>AD Attack-Path Analyzer</h1>
+        </div>
+        {activeDs && (
+          <div className="masthead-meta">
+            <span className="pill">
+              {activeDs.num_nodes.toLocaleString()} nodes · {activeDs.num_edges.toLocaleString()} edges
+            </span>
+            <span className="pill pill-hvt">{activeDs.num_hvts} HVTs</span>
+            {activeDs.cached_bin && <span className="pill pill-ok">.csrbin cached</span>}
+          </div>
+        )}
+      </header>
+
+      <div className="workspace">
+        <aside className="rail">
+          <div className="rail-section">
+            <div className="section-label">Dataset</div>
+            <div className="field">
+              <label>Active Graph</label>
+              <select
+                value={selectedDs}
+                onChange={(e) => {
+                  setSelectedDs(e.target.value)
+                  setSourceId('')
+                  setTargetId('')
+                  setSearchResults([])
+                }}
+              >
+                {datasets.map((d) => (
+                  <option key={d.name} value={d.name}>
+                    {d.name} ({d.num_nodes.toLocaleString()} nodes)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className="btn-outline btn-sm"
+              style={{ width: '100%' }}
+              onClick={() => setShowImport((v) => !v)}
+            >
+              {showImport ? 'Close Import' : '+ Import Custom Dataset'}
+            </button>
+
+            {showImport && (
+              <form className="import-box" onSubmit={handleUploadDataset}>
+                <p className="import-hint">
+                  BloodHound .json files, .zip dump (HTB / SharpHound), or .edgelist / .tsv
+                </p>
+                <div className="field">
+                  <label>Dataset Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. htb_forest"
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <input
+                    type="file"
+                    multiple
+                    accept=".json,.zip,.tsv,.edgelist,.csv,.txt"
+                    onChange={(e) => setUploadFiles(Array.from(e.target.files || []))}
+                  />
+                </div>
+                <button type="submit" className="btn-sm" style={{ width: '100%' }} disabled={importing}>
+                  {importing ? 'Importing...' : 'Build CSR & Load'}
+                </button>
+                {importMsg && <div className="notice-ok">{importMsg}</div>}
+              </form>
+            )}
+          </div>
+
+          <div className="rail-section">
+            <div className="section-label">Execution Parameters</div>
+            <div className="field">
+              <label>Mode</label>
+              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                <option value="both">Compare SEQ vs OMP</option>
+                <option value="omp">OpenMP Parallel Only</option>
+                <option value="seq">Sequential Baseline Only</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label>
+                OpenMP Threads <span>{threads}T</span>
+              </label>
+              <input
+                type="range"
+                min="1"
+                max="16"
+                value={threads}
+                onChange={(e) => setThreads(Number(e.target.value))}
+              />
+            </div>
+
+            <div className="field">
+              <label>Batch Queries (K)</label>
+              <input
+                type="number"
+                min="10"
+                max="5000"
+                step="50"
+                value={batchQueries}
+                onChange={(e) => setBatchQueries(e.target.value)}
+              />
+            </div>
+
+            <div className="btn-row">
+              <button onClick={runPathAnalysis} disabled={loading}>
+                {loading ? 'Running...' : 'Find Shortest Attack Path'}
+              </button>
+              <button className="btn-outline" onClick={runBatchAnalysis} disabled={loading}>
+                Run Batch Audit (K={batchQueries})
+              </button>
+            </div>
+          </div>
+
+          <div className="rail-section">
+            <div className="section-label">Principal Selection</div>
+            <div className="inline-pair">
+              <div className="field">
+                <label>Source ID</label>
+                <input
+                  type="text"
+                  placeholder="Auto"
+                  value={sourceId}
+                  onChange={(e) => setSourceId(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Target ID</label>
+                <input
+                  type="text"
+                  placeholder="Nearest HVT"
+                  value={targetId}
+                  onChange={(e) => setTargetId(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label>Lookup Node</label>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <input
+                  type="text"
+                  placeholder="Name or SID..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <button type="button" className="btn-outline btn-sm" onClick={handleSearchNodes}>
+                  Find
+                </button>
+              </div>
+            </div>
+
+            {searchResults.length > 0 && (
+              <div className="search-list">
+                {searchResults.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className="node-item"
+                    onClick={() => (n.is_hvt ? setTargetId(String(n.id)) : setSourceId(String(n.id)))}
+                    title="Click to assign Source (or Target if HVT)"
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {n.name}
+                    </span>
+                    <span className="node-item-meta">
+                      #{n.id} · {n.is_hvt ? 'HVT' : n.type}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        <main className="canvas">
+          {error && <div className="notice-err">{error}</div>}
+
+          <section className="zone">
+            <div className="zone-head">
+              <h2>Attack-Path Traversal</h2>
+              <span className="zone-sub">
+                {pathResult
+                  ? `Source #${pathResult.source_id} -> Target #${pathResult.target_id}`
+                  : 'Level-synchronous BFS'}
+              </span>
+            </div>
+
+            <div className="paper-frame">
+              <PathVisualizer steps={pathResult?.steps} />
+
+              {pathResult && (
+                <div className="metric-strip">
+                  <div className="metric-cell">
+                    <div className="m-label">Result</div>
+                    <div className={`m-val ${pathResult.found ? 'val-ok' : 'val-hvt'}`}>
+                      {pathResult.found ? `${pathResult.hop_count} Hops` : 'No Path'}
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <div className="m-label">Sequential</div>
+                    <div className="m-val">
+                      {pathResult.seq_ms != null ? `${pathResult.seq_ms} ms` : '—'}
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <div className="m-label">OpenMP ({threads}T)</div>
+                    <div className="m-val val-accent">
+                      {pathResult.omp_ms != null ? `${pathResult.omp_ms} ms` : '—'}
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <div className="m-label">Edges Inspected</div>
+                    <div className="m-val">{pathResult.edges_inspected.toLocaleString()}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {batchResult && (
+            <section className="zone">
+              <div className="zone-head">
+                <h2>Multi-Source Batch &amp; Reachability</h2>
+                <span className="zone-sub">K = {batchResult.queries} footholds</span>
+              </div>
+              <div className="paper-frame">
+                <div className="metric-strip" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none' }}>
+                  <div className="metric-cell">
+                    <div className="m-label">Paths Found</div>
+                    <div className="m-val">
+                      {batchResult.paths_found} / {batchResult.queries}
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <div className="m-label">Batch Sequential</div>
+                    <div className="m-val">
+                      {batchResult.seq_ms != null ? `${batchResult.seq_ms} ms` : '—'}
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <div className="m-label">Batch OpenMP</div>
+                    <div className="m-val">
+                      {batchResult.omp_ms != null ? `${batchResult.omp_ms} ms` : '—'}
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <div className="m-label">Batch Speedup</div>
+                    <div className="m-val val-accent">
+                      {batchResult.speedup != null ? `${batchResult.speedup}x` : '—'}
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <div className="m-label">Reachability Speedup</div>
+                    <div className="m-val val-ok">
+                      {batchResult.reach_speedup != null ? `${batchResult.reach_speedup}x` : '—'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <section className="zone">
+            <div className="zone-head">
+              <h2>Empirical Scaling Curves</h2>
+              <span className="zone-sub">benchmarks/omp_scaling.csv</span>
+            </div>
+            <ScalingCharts scalingRows={scaling} />
+          </section>
+
+          <section className="zone">
+            <div className="zone-head">
+              <h2>SQL Telemetry Ledger</h2>
+              <span className="zone-sub">{telemetry.length} recent runs</span>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Run</th>
+                    <th>Dataset</th>
+                    <th>Operation</th>
+                    <th>Mode</th>
+                    <th>Threads</th>
+                    <th>Elapsed (ms)</th>
+                    <th>Baseline (ms)</th>
+                    <th>Speedup</th>
+                    <th>Summary</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {telemetry.map((t) => (
+                    <tr key={t.id}>
+                      <td className="mono">#{t.id}</td>
+                      <td>{t.dataset}</td>
+                      <td>{t.operation}</td>
+                      <td className="mono">{t.mode}</td>
+                      <td className="mono">{t.threads}T</td>
+                      <td className="mono">{t.elapsed_ms.toFixed(3)}</td>
+                      <td className="mono">
+                        {t.baseline_ms != null ? t.baseline_ms.toFixed(3) : '—'}
+                      </td>
+                      <td className="mono">
+                        {t.speedup != null ? `${t.speedup.toFixed(2)}x` : '—'}
+                      </td>
+                      <td>{t.summary_text}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  )
+}

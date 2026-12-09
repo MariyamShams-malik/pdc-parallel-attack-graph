@@ -1,4 +1,4 @@
-﻿# Compiled binaries and object files
+# Compiled binaries and object files
 build/
 *.o
 *.so
@@ -21,3 +21,8 @@ Thumbs.db
 
 # Generated TSV datasets
 data/
+
+# Full-stack artifacts
+frontend/node_modules/
+frontend/dist/
+telemetry.db
