@@ -16,6 +16,7 @@ export default function App() {
   const [showImport, setShowImport] = useState(false)
   const [customName, setCustomName] = useState('')
   const [uploadFiles, setUploadFiles] = useState([])
+  const [fileInputKey, setFileInputKey] = useState(0)
   const [importing, setImporting] = useState(false)
   const [importMsg, setImportMsg] = useState('')
 
@@ -28,6 +29,7 @@ export default function App() {
   const [batchResult, setBatchResult] = useState(null)
   const [telemetry, setTelemetry] = useState([])
   const [scaling, setScaling] = useState([])
+  const [hostInfo, setHostInfo] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -62,20 +64,35 @@ export default function App() {
   useEffect(() => {
     ;(async () => {
       try {
-        const [dsData, scRes] = await Promise.all([
+        const [dsData, scRes, healthRes] = await Promise.all([
           fetchDatasets(),
           fetch('/api/scaling'),
+          fetch('/api/health'),
         ])
         if (dsData.length > 0 && !dsData.some((d) => d.name === 'large')) {
           setSelectedDs(dsData[0].name)
         }
         if (scRes.ok) setScaling(await scRes.json())
+        if (healthRes.ok) setHostInfo(await healthRes.json())
         await fetchTelemetry()
       } catch (e) {
         setError('Backend unreachable. Start FastAPI on port 8000.')
       }
     })()
   }, [])
+
+  const parseErrorResponse = async (res, fallback) => {
+    try {
+      const body = await res.json()
+      if (typeof body?.detail === 'string') return body.detail
+      if (Array.isArray(body?.detail)) {
+        return body.detail.map((d) => d.msg || JSON.stringify(d)).join('; ')
+      }
+      return fallback
+    } catch {
+      return (await res.text().catch(() => '')) || fallback
+    }
+  }
 
   const handleUploadDataset = async (e) => {
     e.preventDefault()
@@ -106,11 +123,14 @@ export default function App() {
       setSourceId('')
       setTargetId('')
       setSearchResults([])
+      setPathResult(null)
+      setBatchResult(null)
       setImportMsg(
         `Imported "${created.name}" (${created.num_nodes.toLocaleString()} nodes, ${created.num_edges.toLocaleString()} edges).`
       )
       setCustomName('')
       setUploadFiles([])
+      setFileInputKey((k) => k + 1)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -120,22 +140,38 @@ export default function App() {
 
   const handleSearchNodes = async () => {
     setError('')
-    const res = await fetch(
-      `/api/nodes?dataset=${encodeURIComponent(selectedDs)}&q=${encodeURIComponent(searchQuery)}&limit=20`
-    )
-    if (res.ok) {
+    try {
+      const res = await fetch(
+        `/api/nodes?dataset=${encodeURIComponent(selectedDs)}&q=${encodeURIComponent(searchQuery)}&limit=20`
+      )
+      if (!res.ok) {
+        throw new Error(await parseErrorResponse(res, 'Node lookup failed'))
+      }
       setSearchResults(await res.json())
+    } catch (e) {
+      setError(e.message)
     }
   }
 
   const runPathAnalysis = async () => {
+    const srcTrim = sourceId.trim()
+    const tgtTrim = targetId.trim()
+    if (srcTrim !== '' && !/^\d+$/.test(srcTrim)) {
+      setError('Source ID must be a non-negative integer (or leave blank for Auto).')
+      return
+    }
+    if (tgtTrim !== '' && !/^\d+$/.test(tgtTrim)) {
+      setError('Target ID must be a non-negative integer (or leave blank for Nearest HVT).')
+      return
+    }
+
     setLoading(true)
     setError('')
     try {
       const payload = {
         dataset: selectedDs,
-        source_id: sourceId !== '' ? Number(sourceId) : null,
-        target_id: targetId !== '' ? Number(targetId) : null,
+        source_id: srcTrim !== '' ? Number(srcTrim) : null,
+        target_id: tgtTrim !== '' ? Number(tgtTrim) : null,
         mode,
         threads: Number(threads),
       }
@@ -144,7 +180,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-      if (!res.ok) throw new Error(await res.text())
+      if (!res.ok) throw new Error(await parseErrorResponse(res, 'Path analysis failed'))
       setPathResult(await res.json())
       await fetchTelemetry()
     } catch (e) {
@@ -168,7 +204,7 @@ export default function App() {
           mode: forceBoth ? 'both' : mode,
         }),
       })
-      if (!res.ok) throw new Error(await res.text())
+      if (!res.ok) throw new Error(await parseErrorResponse(res, 'Batch analysis failed'))
       setBatchResult(await res.json())
       await fetchTelemetry()
     } catch (e) {
@@ -225,7 +261,11 @@ export default function App() {
         <BenchmarksPage
           datasets={datasets}
           selectedDs={selectedDs}
-          setSelectedDs={setSelectedDs}
+          setSelectedDs={(nextDs) => {
+            setSelectedDs(nextDs)
+            setPathResult(null)
+            setBatchResult(null)
+          }}
           threads={threads}
           setThreads={setThreads}
           batchQueries={batchQueries}
@@ -235,6 +275,7 @@ export default function App() {
           loading={loading}
           scaling={scaling}
           telemetry={telemetry}
+          hostInfo={hostInfo}
         />
       ) : (
         <div className="workspace">
@@ -250,6 +291,8 @@ export default function App() {
                     setSourceId('')
                     setTargetId('')
                     setSearchResults([])
+                    setPathResult(null)
+                    setBatchResult(null)
                   }}
                 >
                   {datasets.map((d) => (
@@ -285,6 +328,7 @@ export default function App() {
                   </div>
                   <div className="field">
                     <input
+                      key={fileInputKey}
                       type="file"
                       multiple
                       accept=".json,.zip,.tsv,.edgelist,.csv,.txt"
@@ -328,7 +372,7 @@ export default function App() {
                 <input
                   type="number"
                   min="10"
-                  max="5000"
+                  max="10000"
                   step="50"
                   value={batchQueries}
                   onChange={(e) => setBatchQueries(e.target.value)}
@@ -376,6 +420,12 @@ export default function App() {
                     placeholder="Name or SID..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        handleSearchNodes()
+                      }
+                    }}
                   />
                   <button type="button" className="btn-outline btn-sm" onClick={handleSearchNodes}>
                     Find

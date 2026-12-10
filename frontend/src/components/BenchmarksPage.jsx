@@ -14,6 +14,7 @@ export default function BenchmarksPage({
   loading,
   scaling,
   telemetry,
+  hostInfo,
 }) {
   return (
     <div className="workspace">
@@ -50,7 +51,7 @@ export default function BenchmarksPage({
             <input
               type="number"
               min="10"
-              max="5000"
+              max="10000"
               step="50"
               value={batchQueries}
               onChange={(e) => setBatchQueries(e.target.value)}
@@ -65,16 +66,18 @@ export default function BenchmarksPage({
         </div>
 
         <div className="rail-section">
-          <div className="section-label">Target Hardware</div>
+          <div className="section-label">Host Runtime</div>
           <div style={{ fontSize: '12.5px', color: 'var(--ink-muted)', lineHeight: 1.6 }}>
             <div>
-              <strong style={{ color: 'var(--ink)' }}>CPU:</strong> AMD Ryzen 7 5700U
+              <strong style={{ color: 'var(--ink)' }}>Logical CPUs:</strong>{' '}
+              {hostInfo?.cpu_count ?? '—'}
             </div>
             <div>
-              <strong style={{ color: 'var(--ink)' }}>Topology:</strong> 8 Physical Cores / 16 SMT
+              <strong style={{ color: 'var(--ink)' }}>Arch:</strong>{' '}
+              {hostInfo?.platform ?? '—'}
             </div>
             <div>
-              <strong style={{ color: 'var(--ink)' }}>Compiler:</strong> GCC 16.2.1 (-O3 -fopenmp)
+              <strong style={{ color: 'var(--ink)' }}>Engine:</strong> C11 + OpenMP (-O3 -fopenmp)
             </div>
             <div>
               <strong style={{ color: 'var(--ink)' }}>Bridge:</strong> ctypes -&gt; libattackgraph.so
@@ -143,7 +146,7 @@ export default function BenchmarksPage({
             <div className="zone-head">
               <h2>Live SEQ vs. OMP Comparison</h2>
               <span className="zone-sub">
-                {batchResult.dataset} · K = {batchResult.queries} · {threads} Threads
+                {batchResult.dataset} · K = {batchResult.queries} · {batchResult.threads ?? threads} Threads
               </span>
             </div>
             <div className="paper-frame">
@@ -155,7 +158,7 @@ export default function BenchmarksPage({
                   </div>
                 </div>
                 <div className="metric-cell">
-                  <div className="m-label">Batch OpenMP ({threads}T)</div>
+                  <div className="m-label">Batch OpenMP ({batchResult.threads ?? threads}T)</div>
                   <div className="m-val val-accent">
                     {batchResult.omp_ms != null ? `${batchResult.omp_ms} ms` : '—'}
                   </div>

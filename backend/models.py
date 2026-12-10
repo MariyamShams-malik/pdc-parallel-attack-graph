@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, Float, Integer, String, Text
+from sqlalchemy import BigInteger, Column, DateTime, Float, Integer, String, Text
 from .database import Base
 
 
@@ -12,7 +12,7 @@ class TelemetryRun(Base):
     mode = Column(String(16), nullable=False)
     threads = Column(Integer, nullable=False, default=1)
     num_nodes = Column(Integer, nullable=False)
-    num_edges = Column(Integer, nullable=False)
+    num_edges = Column(BigInteger, nullable=False)
     queries = Column(Integer, nullable=False, default=1)
     elapsed_ms = Column(Float, nullable=False)
     baseline_ms = Column(Float, nullable=True)

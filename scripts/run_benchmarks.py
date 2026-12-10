@@ -23,7 +23,7 @@ def main():
         metrics = []
         for r in range(RUNS):
             proc = subprocess.run(
-                ["./bin/seq_baseline", f"data/{ds}", str(BATCH_QUERIES)],
+                ["./build/bfs_serial", f"data/{ds}", str(BATCH_QUERIES)],
                 capture_output=True,
                 text=True,
                 check=True,

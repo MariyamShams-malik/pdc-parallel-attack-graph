@@ -23,20 +23,27 @@ static int find_default_source(const CSRGraph *g) {
 }
 
 static int select_batch_sources(const CSRGraph *g, int *out_sources, int max_queries) {
+    if (!g || !out_sources || max_queries <= 0 || g->num_nodes <= 0) return 0;
+    uint8_t *picked = (uint8_t *)calloc((size_t)g->num_nodes, sizeof(uint8_t));
+    if (!picked) return 0;
+
     int count = 0;
-    int step = g->num_nodes / (max_queries > 0 ? max_queries : 1);
+    int step = g->num_nodes / max_queries;
     if (step < 1) step = 1;
 
     for (int i = 0; i < g->num_nodes && count < max_queries; i += step) {
-        if (!g->nodes[i].is_hvt) {
+        if (!g->nodes[i].is_hvt && !picked[i]) {
+            picked[i] = 1;
             out_sources[count++] = i;
         }
     }
     for (int i = 0; i < g->num_nodes && count < max_queries; i++) {
-        if (!g->nodes[i].is_hvt) {
+        if (!g->nodes[i].is_hvt && !picked[i]) {
+            picked[i] = 1;
             out_sources[count++] = i;
         }
     }
+    free(picked);
     return count;
 }
 
@@ -112,6 +119,11 @@ int main(int argc, char *argv[]) {
     path_result_free(&sp);
 
     int *sources = (int *)malloc((size_t)(batch_queries > 0 ? batch_queries : 1) * sizeof(int));
+    if (!sources) {
+        fprintf(stderr, "Error: failed to allocate sources array\n");
+        graph_free(&g);
+        return 1;
+    }
     int actual_queries = select_batch_sources(&g, sources, batch_queries);
 
     clock_gettime(CLOCK_MONOTONIC, &t0);

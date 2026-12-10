@@ -30,16 +30,28 @@ export default function ScalingCharts({ scalingRows }) {
 
   const xPos = (idx) => padL + (idx / (threadsList.length - 1)) * plotW
   const yVal = (val, maxY) => padT + plotH - (Math.min(val, maxY) / maxY) * plotH
-  const maxBatch = 10
+  const rawMaxBatch = Math.max(...scalingRows.map((r) => r.batch_speedup || 0), 8)
+  const maxBatch = Math.max(10, Math.ceil(rawMaxBatch / 2) * 2)
+  const batchTicks = Array.from({ length: 6 }, (_, i) => Math.round((maxBatch * i) / 5))
+  const batchK = scalingRows[0]?.K ?? 2000
+
+  const largeRows = scalingRows.filter((r) => r.dataset === 'large')
+  const rawMaxReach = Math.max(...largeRows.map((r) => r.reach_speedup || 0), 5)
+  const maxReach = Math.max(6, Math.ceil(rawMaxReach))
+  const reachTicks = Array.from({ length: maxReach + 1 }, (_, i) => i)
+  const peakLarge = largeRows.reduce(
+    (best, r) => (!best || r.reach_speedup > best.reach_speedup ? r : best),
+    null
+  )
 
   return (
     <div className="split-2">
       <div className="paper-frame">
         <div className="section-label" style={{ marginBottom: '8px' }}>
-          Multi-Source Batch Speedup (K = 2,000)
+          Multi-Source Batch Speedup (K = {batchK.toLocaleString()})
         </div>
         <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 'auto' }}>
-          {[0, 2, 4, 6, 8, 10].map((tick) => (
+          {batchTicks.map((tick) => (
             <g key={tick}>
               <line
                 x1={padL}
@@ -140,19 +152,19 @@ export default function ScalingCharts({ scalingRows }) {
           Reachability BFS Speedup (Large · 5M Edges)
         </div>
         <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 'auto' }}>
-          {[0, 1, 2, 3, 4, 5, 6].map((tick) => (
+          {reachTicks.map((tick) => (
             <g key={tick}>
               <line
                 x1={padL}
-                y1={yVal(tick, 6)}
+                y1={yVal(tick, maxReach)}
                 x2={w - padR}
-                y2={yVal(tick, 6)}
+                y2={yVal(tick, maxReach)}
                 stroke="#DBD6CA"
                 strokeWidth="1"
               />
               <text
                 x={padL - 8}
-                y={yVal(tick, 6) + 4}
+                y={yVal(tick, maxReach) + 4}
                 textAnchor="end"
                 fill="#5C615D"
                 fontSize="10.5"
@@ -181,7 +193,7 @@ export default function ScalingCharts({ scalingRows }) {
             const pts = threadsList
               .map((t, idx) => {
                 const row = scalingRows.find((r) => r.dataset === 'large' && r.threads === t)
-                return row ? `${xPos(idx)},${yVal(row.reach_speedup, 6)}` : null
+                return row ? `${xPos(idx)},${yVal(row.reach_speedup, maxReach)}` : null
               })
               .filter(Boolean)
             return (
@@ -199,13 +211,13 @@ export default function ScalingCharts({ scalingRows }) {
                     <g key={t}>
                       <circle
                         cx={xPos(idx)}
-                        cy={yVal(row.reach_speedup, 6)}
+                        cy={yVal(row.reach_speedup, maxReach)}
                         r="4"
                         fill="#2B4C59"
                       />
                       <text
                         x={xPos(idx)}
-                        y={yVal(row.reach_speedup, 6) - 9}
+                        y={yVal(row.reach_speedup, maxReach) - 9}
                         textAnchor="middle"
                         fill="#1C201E"
                         fontSize="10.5"
@@ -228,7 +240,9 @@ export default function ScalingCharts({ scalingRows }) {
             fontFamily: "'IBM Plex Mono', monospace",
           }}
         >
-          Peak at p=8 physical cores (4.47x); p=16 SMT saturates DRAM bandwidth.
+          {peakLarge
+            ? `Peak at p=${peakLarge.threads} (${peakLarge.reach_speedup.toFixed(2)}x speedup; ${peakLarge.omp_reach_ms.toFixed(2)} ms vs ${peakLarge.seq_reach_ms.toFixed(2)} ms SEQ).`
+            : 'Run scripts/run_omp_scaling.py to record Large dataset scaling.'}
         </div>
       </div>
     </div>

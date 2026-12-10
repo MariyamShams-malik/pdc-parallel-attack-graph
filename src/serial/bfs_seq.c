@@ -119,14 +119,23 @@ static PathResult seq_bfs_shortest_impl(const CSRGraph *g, int source_id, int ta
         res.hop_count = hops;
         res.path_nodes = (int *)malloc((size_t)(hops + 1) * sizeof(int));
         res.path_edges = (uint8_t *)malloc((size_t)(hops > 0 ? hops : 1) * sizeof(uint8_t));
-
-        curr = found_target;
-        for (int i = hops; i >= 1; i--) {
-            res.path_nodes[i] = curr;
-            res.path_edges[i - 1] = parent_edge[curr];
-            curr = parent[curr];
+        if (!res.path_nodes || !res.path_edges) {
+            free(res.path_nodes);
+            free(res.path_edges);
+            res.path_nodes = NULL;
+            res.path_edges = NULL;
+            res.found = 0;
+            res.hop_count = 0;
+            res.target_id = -1;
+        } else {
+            curr = found_target;
+            for (int i = hops; i >= 1; i--) {
+                res.path_nodes[i] = curr;
+                res.path_edges[i - 1] = parent_edge[curr];
+                curr = parent[curr];
+            }
+            res.path_nodes[0] = source_id;
         }
-        res.path_nodes[0] = source_id;
     }
 
     free(visited);
@@ -160,26 +169,30 @@ BatchResult seq_multi_source_hvt(const CSRGraph *g, const int *sources, int num_
     }
 
     int n = g->num_nodes;
-    uint8_t *visited = (uint8_t *)malloc((size_t)n * sizeof(uint8_t));
+    uint16_t *visited_gen = (uint16_t *)calloc((size_t)n, sizeof(uint16_t));
     int *queue = (int *)malloc((size_t)n * sizeof(int));
     int *dist = (int *)malloc((size_t)n * sizeof(int));
 
-    if (!visited || !queue || !dist) {
-        free(visited);
+    if (!visited_gen || !queue || !dist) {
+        free(visited_gen);
         free(queue);
         free(dist);
         return batch;
     }
 
     long long sum_hops = 0;
+    uint16_t gen = 0;
 
     for (int q = 0; q < num_sources; q++) {
         int src = sources[q];
         if (src < 0 || src >= n) continue;
 
-        memset(visited, 0, (size_t)n * sizeof(uint8_t));
+        if (++gen == 0) {
+            memset(visited_gen, 0, (size_t)n * sizeof(uint16_t));
+            gen = 1;
+        }
         int head = 0, tail = 0;
-        visited[src] = 1;
+        visited_gen[src] = gen;
         dist[src] = 0;
         queue[tail++] = src;
 
@@ -199,8 +212,8 @@ BatchResult seq_multi_source_hvt(const CSRGraph *g, const int *sources, int num_
             for (long long e = start; e < end; e++) {
                 batch.total_edges_inspected++;
                 int v = g->col_idx[e];
-                if (!visited[v]) {
-                    visited[v] = 1;
+                if (visited_gen[v] != gen) {
+                    visited_gen[v] = gen;
                     dist[v] = dist[u] + 1;
                     queue[tail++] = v;
                 }
@@ -217,7 +230,7 @@ BatchResult seq_multi_source_hvt(const CSRGraph *g, const int *sources, int num_
         batch.avg_hops = (double)sum_hops / (double)batch.paths_found;
     }
 
-    free(visited);
+    free(visited_gen);
     free(queue);
     free(dist);
     return batch;

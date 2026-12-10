@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DatasetInfo(BaseModel):
@@ -59,6 +59,7 @@ class BatchAnalyzeRequest(BaseModel):
 class BatchAnalyzeResponse(BaseModel):
     dataset: str
     queries: int
+    threads: int
     paths_found: int
     avg_hops: float
     total_nodes_visited: int
@@ -89,5 +90,4 @@ class TelemetryOut(BaseModel):
     summary_text: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

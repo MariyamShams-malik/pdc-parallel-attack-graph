@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 const char *edge_type_str(uint8_t etype) {
     switch (etype) {
@@ -44,10 +45,15 @@ static long long count_data_lines_ll(FILE *fp) {
 int graph_load(const char *dir_path, CSRGraph *g) {
     memset(g, 0, sizeof(CSRGraph));
 
-    char nodes_path[512];
-    char edges_path[512];
-    snprintf(nodes_path, sizeof(nodes_path), "%s/nodes.tsv", dir_path);
-    snprintf(edges_path, sizeof(edges_path), "%s/edges.tsv", dir_path);
+    char nodes_path[1024];
+    char edges_path[1024];
+    int n_len = snprintf(nodes_path, sizeof(nodes_path), "%s/nodes.tsv", dir_path);
+    int e_len = snprintf(edges_path, sizeof(edges_path), "%s/edges.tsv", dir_path);
+    if (n_len < 0 || (size_t)n_len >= sizeof(nodes_path) ||
+        e_len < 0 || (size_t)e_len >= sizeof(edges_path)) {
+        fprintf(stderr, "Error: dataset path too long\n");
+        return -1;
+    }
 
     FILE *fn = fopen(nodes_path, "r");
     if (!fn) {
@@ -72,10 +78,11 @@ int graph_load(const char *dir_path, CSRGraph *g) {
         return -1;
     }
 
+    size_t edge_alloc = (size_t)(g->num_edges > 0 ? g->num_edges : 1);
     g->nodes = (NodeMeta *)calloc((size_t)g->num_nodes, sizeof(NodeMeta));
     g->row_ptr = (long long *)calloc((size_t)(g->num_nodes + 1), sizeof(long long));
-    g->col_idx = (int *)malloc((size_t)(g->num_edges > 0 ? g->num_edges : 1) * sizeof(int));
-    g->edge_type = (uint8_t *)malloc((size_t)(g->num_edges > 0 ? g->num_edges : 1) * sizeof(uint8_t));
+    g->col_idx = (int *)calloc(edge_alloc, sizeof(int));
+    g->edge_type = (uint8_t *)calloc(edge_alloc, sizeof(uint8_t));
 
     if (!g->nodes || !g->row_ptr || !g->col_idx || !g->edge_type) {
         fprintf(stderr, "Error: memory allocation failed\n");
@@ -87,7 +94,12 @@ int graph_load(const char *dir_path, CSRGraph *g) {
 
     /* Load node metadata */
     char line[1024];
-    fgets(line, sizeof(line), fn);
+    if (!fgets(line, sizeof(line), fn)) {
+        fclose(fn);
+        fclose(fe);
+        graph_free(g);
+        return -1;
+    }
     while (fgets(line, sizeof(line), fn)) {
         int id = 0;
         int is_hvt = 0;
@@ -115,7 +127,12 @@ int graph_load(const char *dir_path, CSRGraph *g) {
     }
     fclose(fn);
 
-    fgets(line, sizeof(line), fe);
+    if (!fgets(line, sizeof(line), fe)) {
+        /* Header missing or empty edges file; treat as 0 edges */
+        fclose(fe);
+        g->num_edges = 0;
+        return 0;
+    }
     while (fgets(line, sizeof(line), fe)) {
         int src = 0, dst = 0, et = 0;
         if (sscanf(line, "%d\t%d\t%d", &src, &dst, &et) == 3) {
@@ -139,14 +156,15 @@ int graph_load(const char *dir_path, CSRGraph *g) {
     memcpy(cursor, g->row_ptr, (size_t)g->num_nodes * sizeof(long long));
 
     rewind(fe);
-    fgets(line, sizeof(line), fe);
-    while (fgets(line, sizeof(line), fe)) {
-        int src = 0, dst = 0, et = 0;
-        if (sscanf(line, "%d\t%d\t%d", &src, &dst, &et) == 3) {
-            if (src >= 0 && src < g->num_nodes && dst >= 0 && dst < g->num_nodes) {
-                long long pos = cursor[src]++;
-                g->col_idx[pos] = dst;
-                g->edge_type[pos] = (uint8_t)et;
+    if (fgets(line, sizeof(line), fe)) {
+        while (fgets(line, sizeof(line), fe)) {
+            int src = 0, dst = 0, et = 0;
+            if (sscanf(line, "%d\t%d\t%d", &src, &dst, &et) == 3) {
+                if (src >= 0 && src < g->num_nodes && dst >= 0 && dst < g->num_nodes) {
+                    long long pos = cursor[src]++;
+                    g->col_idx[pos] = dst;
+                    g->edge_type[pos] = (uint8_t)((et >= 0 && et <= 255) ? et : 0);
+                }
             }
         }
     }
@@ -168,8 +186,13 @@ void graph_free(CSRGraph *g) {
 #define CSRBIN_MAGIC 0x43535231U
 
 int graph_save_bin(const char *bin_path, const CSRGraph *g) {
-    if (!g || g->num_nodes <= 0) return -1;
-    FILE *fp = fopen(bin_path, "wb");
+    if (!g || g->num_nodes <= 0 || g->num_edges < 0) return -1;
+
+    char tmp_path[1100];
+    int t_len = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%ld", bin_path, (long)getpid());
+    if (t_len < 0 || (size_t)t_len >= sizeof(tmp_path)) return -1;
+
+    FILE *fp = fopen(tmp_path, "wb");
     if (!fp) return -1;
 
     uint32_t magic = CSRBIN_MAGIC;
@@ -177,6 +200,7 @@ int graph_save_bin(const char *bin_path, const CSRGraph *g) {
         fwrite(&g->num_nodes, sizeof(int), 1, fp) != 1 ||
         fwrite(&g->num_edges, sizeof(long long), 1, fp) != 1) {
         fclose(fp);
+        remove(tmp_path);
         return -1;
     }
 
@@ -186,10 +210,18 @@ int graph_save_bin(const char *bin_path, const CSRGraph *g) {
         fwrite(g->edge_type, sizeof(uint8_t), e_sz, fp) != e_sz ||
         fwrite(g->nodes, sizeof(NodeMeta), (size_t)g->num_nodes, fp) != (size_t)g->num_nodes) {
         fclose(fp);
+        remove(tmp_path);
         return -1;
     }
 
-    fclose(fp);
+    if (fclose(fp) != 0) {
+        remove(tmp_path);
+        return -1;
+    }
+    if (rename(tmp_path, bin_path) != 0) {
+        remove(tmp_path);
+        return -1;
+    }
     return 0;
 }
 
@@ -205,7 +237,7 @@ int graph_load_bin(const char *bin_path, CSRGraph *g) {
     }
     if (fread(&g->num_nodes, sizeof(int), 1, fp) != 1 ||
         fread(&g->num_edges, sizeof(long long), 1, fp) != 1 ||
-        g->num_nodes <= 0) {
+        g->num_nodes <= 0 || g->num_edges < 0) {
         fclose(fp);
         return -1;
     }
@@ -236,8 +268,11 @@ int graph_load_bin(const char *bin_path, CSRGraph *g) {
 }
 
 int graph_load_auto(const char *dir_path, CSRGraph *g) {
-    char bin_path[512];
-    snprintf(bin_path, sizeof(bin_path), "%s/graph.csrbin", dir_path);
+    char bin_path[1024];
+    int b_len = snprintf(bin_path, sizeof(bin_path), "%s/graph.csrbin", dir_path);
+    if (b_len < 0 || (size_t)b_len >= sizeof(bin_path)) {
+        return -1;
+    }
 
     if (graph_load_bin(bin_path, g) == 0) {
         return 0;

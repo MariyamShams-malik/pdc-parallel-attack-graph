@@ -1,6 +1,7 @@
 import csv
 import json
 import os
+import platform
 from typing import List, Optional
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,7 +32,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -39,7 +40,12 @@ app.add_middleware(
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "datasets": engine.list_datasets()}
+    return {
+        "status": "ok",
+        "datasets": engine.list_datasets(),
+        "cpu_count": os.cpu_count() or 1,
+        "platform": platform.machine(),
+    }
 
 
 @app.get("/api/datasets", response_model=List[DatasetInfo])
@@ -77,16 +83,20 @@ def search_nodes(
 ):
     try:
         return engine.search_nodes(dataset, q, hvt_only, limit)
-    except ValueError as exc:
+    except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/analyze/path", response_model=PathAnalyzeResponse)
 def analyze_path(req: PathAnalyzeRequest, db: Session = Depends(get_db)):
     try:
         res = engine.analyze_path(req.dataset, req.source_id, req.target_id, req.mode, req.threads)
-    except ValueError as exc:
+    except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     elapsed = res["omp_ms"] if res["omp_ms"] is not None else (res["seq_ms"] or 0.0)
     summary = (
@@ -118,8 +128,10 @@ def analyze_path(req: PathAnalyzeRequest, db: Session = Depends(get_db)):
 def analyze_batch(req: BatchAnalyzeRequest, db: Session = Depends(get_db)):
     try:
         res = engine.analyze_batch(req.dataset, req.queries, req.threads, req.mode)
-    except ValueError as exc:
+    except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     elapsed = res["omp_ms"] if res["omp_ms"] is not None else (res["seq_ms"] or 0.0)
     summary = f"Batch K={res['queries']}: {res['paths_found']} paths found (avg {res['avg_hops']} hops)"
