@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import PathVisualizer from './components/PathVisualizer.jsx'
 import BenchmarksPage from './components/BenchmarksPage.jsx'
+import ChokePointPanel from './components/ChokePointPanel.jsx'
 
 export default function App() {
   const [route, setRoute] = useState(() =>
@@ -27,6 +28,9 @@ export default function App() {
 
   const [pathResult, setPathResult] = useState(null)
   const [batchResult, setBatchResult] = useState(null)
+  const [chokeResult, setChokeResult] = useState(null)
+  const [selectedEdges, setSelectedEdges] = useState([])
+  const [remediationResult, setRemediationResult] = useState(null)
   const [telemetry, setTelemetry] = useState([])
   const [scaling, setScaling] = useState([])
   const [hostInfo, setHostInfo] = useState(null)
@@ -125,6 +129,9 @@ export default function App() {
       setSearchResults([])
       setPathResult(null)
       setBatchResult(null)
+      setChokeResult(null)
+      setSelectedEdges([])
+      setRemediationResult(null)
       setImportMsg(
         `Imported "${created.name}" (${created.num_nodes.toLocaleString()} nodes, ${created.num_edges.toLocaleString()} edges).`
       )
@@ -212,6 +219,71 @@ export default function App() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const runChokepointAnalysis = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch('/api/analyze/chokepoints', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataset: selectedDs,
+          queries: Number(batchQueries),
+          top_k: 12,
+          threads: Number(threads),
+          mode,
+        }),
+      })
+      if (!res.ok) throw new Error(await parseErrorResponse(res, 'Choke-point analysis failed'))
+      const data = await res.json()
+      setChokeResult(data)
+      setSelectedEdges([])
+      setRemediationResult(null)
+      await fetchTelemetry()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const runRemediationSimulation = async () => {
+    if (selectedEdges.length === 0) return
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch('/api/analyze/remediate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataset: selectedDs,
+          queries: chokeResult?.queries ?? Number(batchQueries),
+          blocked_edge_ids: selectedEdges,
+          threads: Number(threads),
+          mode,
+        }),
+      })
+      if (!res.ok) throw new Error(await parseErrorResponse(res, 'Remediation simulation failed'))
+      setRemediationResult(await res.json())
+      await fetchTelemetry()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const toggleBlockedEdge = (edgeIdx) => {
+    setSelectedEdges((prev) =>
+      prev.includes(edgeIdx) ? prev.filter((id) => id !== edgeIdx) : [...prev, edgeIdx]
+    )
+  }
+
+  const selectTopChokepoints = (n) => {
+    if (!chokeResult?.top_edges) return
+    setSelectedEdges(chokeResult.top_edges.slice(0, n).map((e) => e.edge_idx))
   }
 
   const activeDs = datasets.find((d) => d.name === selectedDs)
@@ -386,6 +458,9 @@ export default function App() {
                 <button className="btn-outline" onClick={() => runBatchAnalysis(false)} disabled={loading}>
                   Run Batch Foothold Audit (K={batchQueries})
                 </button>
+                <button className="btn-outline" onClick={runChokepointAnalysis} disabled={loading}>
+                  Rank Choke-Points (K={batchQueries})
+                </button>
               </div>
             </div>
 
@@ -549,6 +624,19 @@ export default function App() {
                 )}
               </div>
             </section>
+
+            <ChokePointPanel
+              chokeResult={chokeResult}
+              remediationResult={remediationResult}
+              selectedEdges={selectedEdges}
+              onToggleEdge={toggleBlockedEdge}
+              onSelectTopN={selectTopChokepoints}
+              onClearSelection={() => setSelectedEdges([])}
+              onRunChokepoints={runChokepointAnalysis}
+              onRunRemediation={runRemediationSimulation}
+              batchQueries={batchQueries}
+              loading={loading}
+            />
           </main>
         </div>
       )}

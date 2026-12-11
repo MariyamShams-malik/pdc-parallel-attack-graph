@@ -74,6 +74,70 @@ class BatchAnalyzeResponse(BaseModel):
     reachable_nodes: Optional[int] = None
 
 
+class ChokePointEdgeOut(BaseModel):
+    edge_idx: int
+    src_id: int
+    src_name: str
+    src_type: str
+    dst_id: int
+    dst_name: str
+    dst_type: str
+    dst_is_hvt: bool
+    edge_type: str
+    path_hits: int
+    coverage_pct: float
+
+
+class ChokePointAnalyzeRequest(BaseModel):
+    dataset: str = "large"
+    queries: int = Field(default=1000, ge=10, le=10000)
+    top_k: int = Field(default=12, ge=1, le=50)
+    threads: int = Field(default=8, ge=1, le=64)
+    mode: str = Field(default="both", pattern="^(seq|omp|both)$")
+
+
+class ChokePointAnalyzeResponse(BaseModel):
+    dataset: str
+    queries: int
+    threads: int
+    paths_found: int
+    avg_hops: float
+    top_edges: List[ChokePointEdgeOut]
+    total_nodes_visited: int
+    total_edges_inspected: int
+    seq_ms: Optional[float] = None
+    omp_ms: Optional[float] = None
+    speedup: Optional[float] = None
+    efficiency_pct: Optional[float] = None
+
+
+class RemediateRequest(BaseModel):
+    dataset: str = "large"
+    queries: int = Field(default=1000, ge=10, le=10000)
+    blocked_edge_ids: List[int] = Field(default_factory=list, max_length=256)
+    threads: int = Field(default=8, ge=1, le=64)
+    mode: str = Field(default="both", pattern="^(seq|omp|both)$")
+
+
+class RemediateResponse(BaseModel):
+    dataset: str
+    queries: int
+    threads: int
+    blocked_count: int
+    baseline_paths_found: int
+    remaining_paths_found: int
+    paths_collapsed: int
+    collapse_pct: float
+    baseline_avg_hops: float
+    remaining_avg_hops: float
+    total_nodes_visited: int
+    total_edges_inspected: int
+    seq_ms: Optional[float] = None
+    omp_ms: Optional[float] = None
+    speedup: Optional[float] = None
+    efficiency_pct: Optional[float] = None
+
+
 class TelemetryOut(BaseModel):
     id: int
     dataset: str

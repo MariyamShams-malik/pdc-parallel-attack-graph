@@ -14,10 +14,14 @@ from .models import TelemetryRun
 from .schemas import (
     BatchAnalyzeRequest,
     BatchAnalyzeResponse,
+    ChokePointAnalyzeRequest,
+    ChokePointAnalyzeResponse,
     DatasetInfo,
     NodeItem,
     PathAnalyzeRequest,
     PathAnalyzeResponse,
+    RemediateRequest,
+    RemediateResponse,
     TelemetryOut,
 )
 
@@ -139,6 +143,77 @@ def analyze_batch(req: BatchAnalyzeRequest, db: Session = Depends(get_db)):
     row = TelemetryRun(
         dataset=req.dataset,
         operation="multi_source_batch",
+        mode=req.mode,
+        threads=req.threads if req.mode != "seq" else 1,
+        num_nodes=res["num_nodes"],
+        num_edges=res["num_edges"],
+        queries=res["queries"],
+        elapsed_ms=elapsed,
+        baseline_ms=res["seq_ms"],
+        speedup=res["speedup"],
+        efficiency_pct=res["efficiency_pct"],
+        summary_text=summary,
+    )
+    db.add(row)
+    db.commit()
+    return res
+
+
+@app.post("/api/analyze/chokepoints", response_model=ChokePointAnalyzeResponse)
+def analyze_chokepoints(req: ChokePointAnalyzeRequest, db: Session = Depends(get_db)):
+    try:
+        res = engine.analyze_chokepoints(req.dataset, req.queries, req.top_k, req.threads, req.mode)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    elapsed = res["omp_ms"] if res["omp_ms"] is not None else (res["seq_ms"] or 0.0)
+    top_cov = res["top_edges"][0]["coverage_pct"] if res["top_edges"] else 0.0
+    summary = (
+        f"Choke-Points K={res['queries']}: {len(res['top_edges'])} ranked "
+        f"(top edge covers {top_cov}% of {res['paths_found']} paths)"
+    )
+
+    row = TelemetryRun(
+        dataset=req.dataset,
+        operation="chokepoint_audit",
+        mode=req.mode,
+        threads=req.threads if req.mode != "seq" else 1,
+        num_nodes=res["num_nodes"],
+        num_edges=res["num_edges"],
+        queries=res["queries"],
+        elapsed_ms=elapsed,
+        baseline_ms=res["seq_ms"],
+        speedup=res["speedup"],
+        efficiency_pct=res["efficiency_pct"],
+        summary_text=summary,
+    )
+    db.add(row)
+    db.commit()
+    return res
+
+
+@app.post("/api/analyze/remediate", response_model=RemediateResponse)
+def simulate_remediation(req: RemediateRequest, db: Session = Depends(get_db)):
+    try:
+        res = engine.simulate_remediation(
+            req.dataset, req.queries, req.blocked_edge_ids, req.threads, req.mode
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    elapsed = res["omp_ms"] if res["omp_ms"] is not None else (res["seq_ms"] or 0.0)
+    summary = (
+        f"What-If Revoke ({res['blocked_count']} edges, K={res['queries']}): "
+        f"{res['paths_collapsed']}/{res['baseline_paths_found']} paths collapsed ({res['collapse_pct']}%)"
+    )
+
+    row = TelemetryRun(
+        dataset=req.dataset,
+        operation="remediate_simulate",
         mode=req.mode,
         threads=req.threads if req.mode != "seq" else 1,
         num_nodes=res["num_nodes"],

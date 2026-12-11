@@ -129,13 +129,13 @@ export default function BenchmarksPage({
             </div>
 
             <div className="impl-item">
-              <div className="section-label" style={{ color: 'var(--ink-muted)', marginBottom: '4px' }}>
-                Planned · Distributed
+              <div className="section-label" style={{ color: 'var(--ok)', marginBottom: '4px' }}>
+                Implemented · Remediation
               </div>
-              <h3>1D Partitioned MPI</h3>
+              <h3>Choke-Point &amp; What-If CSR</h3>
               <p>
-                Vertex-partitioned distributed-memory prototype in <code>src/mpi/</code> for
-                cross-node frontier exchange and scaling comparison.
+                Parallel multi-source edge criticality ranking with zero-copy CSR bitmask
+                remediation simulation to measure attack-path collapse in milliseconds.
               </p>
             </div>
           </div>
