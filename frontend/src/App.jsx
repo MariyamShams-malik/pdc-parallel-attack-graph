@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import PathVisualizer from './components/PathVisualizer.jsx'
 import BenchmarksPage from './components/BenchmarksPage.jsx'
 import ChokePointPanel from './components/ChokePointPanel.jsx'
+import HelpTip from './components/HelpTip.jsx'
 
 export default function App() {
   const [route, setRoute] = useState(() =>
@@ -292,7 +293,6 @@ export default function App() {
     <div className="shell">
       <header className="masthead">
         <div>
-          <div className="masthead-kicker">CS-426 · C11 + OpenMP CSR Backbone</div>
           <h1>AD Attack-Path Analyzer</h1>
           <nav className="nav-tabs">
             <button
@@ -307,7 +307,7 @@ export default function App() {
               className={`nav-tab ${route === '/benchmarks' ? 'active' : ''}`}
               onClick={() => navigate('/benchmarks')}
             >
-              Parallel &amp; PDC Evaluation
+              Evaluation
             </button>
           </nav>
         </div>
@@ -353,7 +353,10 @@ export default function App() {
         <div className="workspace">
           <aside className="rail">
             <div className="rail-section">
-              <div className="section-label">Active Directory Dataset</div>
+              <div className="section-label">
+                Active Directory Dataset
+                <HelpTip text="Choose a built-in synthetic AD graph (small/medium/large) or import your own BloodHound JSON/ZIP/edgelist dataset." />
+              </div>
               <div className="field">
                 <label>Graph Source</label>
                 <select
@@ -416,31 +419,58 @@ export default function App() {
             </div>
 
             <div className="rail-section">
-              <div className="section-label">Analysis Controls</div>
+              <div className="section-label">
+                Analysis Controls
+                <HelpTip text="Configure whether traversal runs sequentially (1 thread), in parallel with OpenMP, or both side-by-side for speedup." />
+              </div>
               <div className="field">
-                <label>Execution Engine</label>
-                <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                <label>
+                  Execution Engine
+                  <HelpTip text="Sequential Baseline locks execution to 1 thread. OpenMP Parallel uses multi-threading. Compare SEQ vs OMP runs both to measure speedup." />
+                </label>
+                <select
+                  value={mode}
+                  onChange={(e) => {
+                    const nextMode = e.target.value
+                    setMode(nextMode)
+                    if (nextMode === 'seq') {
+                      setThreads(1)
+                    } else if (threads === 1) {
+                      setThreads(8)
+                    }
+                  }}
+                >
                   <option value="omp">OpenMP Parallel ({threads}T)</option>
                   <option value="both">Compare SEQ vs OMP</option>
-                  <option value="seq">Sequential Baseline</option>
+                  <option value="seq">Sequential Baseline (1T)</option>
                 </select>
               </div>
 
               <div className="field">
                 <label>
-                  Threads <span>{threads}T</span>
+                  <span>
+                    Threads
+                    <HelpTip text="Number of OpenMP worker threads. Locked to 1T when Sequential Baseline is selected." />
+                  </span>
+                  <span>{mode === 'seq' ? '1T (locked)' : `${threads}T`}</span>
                 </label>
                 <input
                   type="range"
                   min="1"
                   max="16"
-                  value={threads}
+                  value={mode === 'seq' ? 1 : threads}
+                  disabled={mode === 'seq'}
                   onChange={(e) => setThreads(Number(e.target.value))}
                 />
               </div>
 
               <div className="field">
-                <label>Batch Footholds (K)</label>
+                <label>
+                  <span>
+                    Batch Footholds (K)
+                    <HelpTip text="Number of non-admin starting accounts sampled across the domain for Batch Audit and Choke-Point ranking." />
+                  </span>
+                </label>
                 <input
                   type="number"
                   min="10"
@@ -465,7 +495,10 @@ export default function App() {
             </div>
 
             <div className="rail-section">
-              <div className="section-label">Principal Selection</div>
+              <div className="section-label">
+                Principal Selection
+                <HelpTip text="Leave Source/Target blank to auto-pick a compromised user and nearest High-Value Target, or search and click any node below." />
+              </div>
               <div className="inline-pair">
                 <div className="field">
                   <label>Source ID</label>
@@ -534,7 +567,10 @@ export default function App() {
           <main className="canvas">
             <section className="zone">
               <div className="zone-head">
-                <h2>Attack-Path Traversal</h2>
+                <h2>
+                  Attack-Path Traversal
+                  <HelpTip text="Runs level-synchronous Breadth-First Search (BFS) to find the shortest sequence of AD permissions from a starting account to a High-Value Target." />
+                </h2>
                 <span className="zone-sub">
                   {pathResult
                     ? `Source #${pathResult.source_id} -> Target #${pathResult.target_id}`
@@ -576,7 +612,10 @@ export default function App() {
 
             <section className="zone">
               <div className="zone-head">
-                <h2>Batch Foothold Audit</h2>
+                <h2>
+                  Batch Foothold Audit
+                  <HelpTip text="Evaluates K starting accounts concurrently across OpenMP threads to measure how many users can escalate to Domain Admin / HVTs and at what average hop depth." />
+                </h2>
                 <span className="zone-sub">
                   {batchResult
                     ? `K = ${batchResult.queries} entry points sampled`

@@ -1,5 +1,6 @@
 import React from 'react'
 import ScalingCharts from './ScalingCharts.jsx'
+import HelpTip from './HelpTip.jsx'
 
 export default function BenchmarksPage({
   datasets,
@@ -89,7 +90,10 @@ export default function BenchmarksPage({
       <main className="canvas">
         <section className="zone">
           <div className="zone-head">
-            <h2>Parallel &amp; Distributed Architecture</h2>
+            <h2>
+              Parallel &amp; Distributed Architecture
+              <HelpTip text="Summary of the C11 CSR memory layout, shared-memory OpenMP kernels, and zero-copy remediation modules." />
+            </h2>
             <span className="zone-sub">C11 Backbone Implementation Status</span>
           </div>
 
@@ -144,7 +148,10 @@ export default function BenchmarksPage({
         {batchResult && (
           <section className="zone">
             <div className="zone-head">
-              <h2>Live SEQ vs. OMP Comparison</h2>
+              <h2>
+                Live SEQ vs. OMP Comparison
+                <HelpTip text="Side-by-side timing of the single-threaded C baseline against multi-threaded OpenMP on the same dataset and batch size." />
+              </h2>
               <span className="zone-sub">
                 {batchResult.dataset} · K = {batchResult.queries} · {batchResult.threads ?? threads} Threads
               </span>
@@ -188,7 +195,10 @@ export default function BenchmarksPage({
 
         <section className="zone">
           <div className="zone-head">
-            <h2>Empirical Scaling Curves (p = 1..16)</h2>
+            <h2>
+              Empirical Scaling Curves (p = 1..16)
+              <HelpTip text="Multi-trial Speedup (T_seq / T_omp) across 1 to 16 OpenMP threads compared against ideal linear scaling." />
+            </h2>
             <span className="zone-sub">benchmarks/omp_scaling.csv</span>
           </div>
           <ScalingCharts scalingRows={scaling} />
@@ -196,7 +206,10 @@ export default function BenchmarksPage({
 
         <section className="zone">
           <div className="zone-head">
-            <h2>SQL Telemetry Ledger</h2>
+            <h2>
+              SQL Telemetry Ledger
+              <HelpTip text="Persistent log of every path, batch, choke-point, and remediation run stored in SQLite/PostgreSQL." />
+            </h2>
             <span className="zone-sub">{telemetry.length} recent runs</span>
           </div>
           <div className="table-wrap">

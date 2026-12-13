@@ -1,4 +1,5 @@
 import React from 'react'
+import HelpTip from './HelpTip.jsx'
 
 export default function ChokePointPanel({
   chokeResult,
@@ -17,7 +18,10 @@ export default function ChokePointPanel({
   return (
     <section className="zone">
       <div className="zone-head">
-        <h2>Choke-Point Criticality &amp; What-If Remediation</h2>
+        <h2>
+          Choke-Point Criticality &amp; What-If Remediation
+          <HelpTip text="Ranks AD permission edges by how many shortest attack paths rely on them, then lets you mask selected edges in-place via a zero-copy bitmask to see how many paths collapse." />
+        </h2>
         <span className="zone-sub">
           {chokeResult
             ? `Top ${chokeResult.top_edges.length} critical AD edges across K = ${chokeResult.queries} footholds`
