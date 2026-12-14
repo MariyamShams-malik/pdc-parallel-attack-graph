@@ -34,6 +34,11 @@ export default function App() {
   const [remediationResult, setRemediationResult] = useState(null)
   const [telemetry, setTelemetry] = useState([])
   const [scaling, setScaling] = useState([])
+  const [mpiScaling, setMpiScaling] = useState([])
+  const [weakScaling, setWeakScaling] = useState([])
+  const [mpiRanks, setMpiRanks] = useState(4)
+  const [mpiOmpThreads, setMpiOmpThreads] = useState(1)
+  const [mpiResult, setMpiResult] = useState(null)
   const [hostInfo, setHostInfo] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -69,16 +74,20 @@ export default function App() {
   useEffect(() => {
     ;(async () => {
       try {
-        const [dsData, scRes, healthRes] = await Promise.all([
+        const [dsData, scRes, healthRes, mpiRes, weakRes] = await Promise.all([
           fetchDatasets(),
           fetch('/api/scaling'),
           fetch('/api/health'),
+          fetch('/api/scaling/mpi'),
+          fetch('/api/scaling/weak'),
         ])
         if (dsData.length > 0 && !dsData.some((d) => d.name === 'large')) {
           setSelectedDs(dsData[0].name)
         }
         if (scRes.ok) setScaling(await scRes.json())
         if (healthRes.ok) setHostInfo(await healthRes.json())
+        if (mpiRes.ok) setMpiScaling(await mpiRes.json())
+        if (weakRes.ok) setWeakScaling(await weakRes.json())
         await fetchTelemetry()
       } catch (e) {
         setError('Backend unreachable. Start FastAPI on port 8000.')
@@ -222,6 +231,31 @@ export default function App() {
     }
   }
 
+  const runMpiAnalysis = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch('/api/analyze/mpi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataset: selectedDs,
+          ranks: Number(mpiRanks),
+          omp_threads: Number(mpiOmpThreads),
+          queries: Number(batchQueries),
+          verify: true,
+        }),
+      })
+      if (!res.ok) throw new Error(await parseErrorResponse(res, 'MPI analysis failed'))
+      setMpiResult(await res.json())
+      await fetchTelemetry()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const runChokepointAnalysis = async () => {
     setLoading(true)
     setError('')
@@ -337,6 +371,7 @@ export default function App() {
             setSelectedDs(nextDs)
             setPathResult(null)
             setBatchResult(null)
+            setMpiResult(null)
           }}
           threads={threads}
           setThreads={setThreads}
@@ -346,6 +381,14 @@ export default function App() {
           runBatchCompare={() => runBatchAnalysis(true)}
           loading={loading}
           scaling={scaling}
+          mpiScaling={mpiScaling}
+          weakScaling={weakScaling}
+          mpiRanks={mpiRanks}
+          setMpiRanks={setMpiRanks}
+          mpiOmpThreads={mpiOmpThreads}
+          setMpiOmpThreads={setMpiOmpThreads}
+          mpiResult={mpiResult}
+          runMpi={runMpiAnalysis}
           telemetry={telemetry}
           hostInfo={hostInfo}
         />

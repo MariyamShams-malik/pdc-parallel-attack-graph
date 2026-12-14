@@ -1,6 +1,7 @@
 import React from 'react'
 import ScalingCharts from './ScalingCharts.jsx'
 import HelpTip from './HelpTip.jsx'
+import MpiPanel from './MpiPanel.jsx'
 
 export default function BenchmarksPage({
   datasets,
@@ -14,6 +15,14 @@ export default function BenchmarksPage({
   runBatchCompare,
   loading,
   scaling,
+  mpiScaling,
+  weakScaling,
+  mpiRanks,
+  setMpiRanks,
+  mpiOmpThreads,
+  setMpiOmpThreads,
+  mpiResult,
+  runMpi,
   telemetry,
   hostInfo,
 }) {
@@ -67,6 +76,50 @@ export default function BenchmarksPage({
         </div>
 
         <div className="rail-section">
+          <div className="section-label">
+            MPI / Hybrid Configuration
+            <HelpTip text="Launches build/bfs_mpi through mpirun. Ranks = MPI processes; OMP threads per rank > 1 makes it hybrid MPI + OpenMP. Every run is cross-checked against the serial engine." />
+          </div>
+
+          <div className="field">
+            <label>
+              MPI Ranks <span>{mpiRanks}</span>
+            </label>
+            <input
+              type="range"
+              min="1"
+              max="16"
+              value={mpiRanks}
+              onChange={(e) => setMpiRanks(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="field">
+            <label>
+              OMP Threads / Rank <span>{mpiOmpThreads}T</span>
+            </label>
+            <input
+              type="range"
+              min="1"
+              max="8"
+              value={mpiOmpThreads}
+              onChange={(e) => setMpiOmpThreads(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="btn-row">
+            <button onClick={runMpi} disabled={loading || hostInfo?.mpi_available === false}>
+              {loading ? 'Running...' : `Run MPI ${mpiRanks}R x ${mpiOmpThreads}T (K=${batchQueries})`}
+            </button>
+          </div>
+          {hostInfo?.mpi_available === false && (
+            <div style={{ fontSize: '12px', color: 'var(--ink-muted)', marginTop: '6px' }}>
+              mpirun or build/bfs_mpi not found. Run <code>make</code> with an MPI toolchain installed.
+            </div>
+          )}
+        </div>
+
+        <div className="rail-section">
           <div className="section-label">Host Runtime</div>
           <div style={{ fontSize: '12.5px', color: 'var(--ink-muted)', lineHeight: 1.6 }}>
             <div>
@@ -78,7 +131,7 @@ export default function BenchmarksPage({
               {hostInfo?.platform ?? '—'}
             </div>
             <div>
-              <strong style={{ color: 'var(--ink)' }}>Engine:</strong> C11 + OpenMP (-O3 -fopenmp)
+              <strong style={{ color: 'var(--ink)' }}>Engine:</strong> C11 + OpenMP + MPI (-O3)
             </div>
             <div>
               <strong style={{ color: 'var(--ink)' }}>Bridge:</strong> ctypes -&gt; libattackgraph.so
@@ -203,6 +256,13 @@ export default function BenchmarksPage({
           </div>
           <ScalingCharts scalingRows={scaling} />
         </section>
+
+        <MpiPanel
+          mpiResult={mpiResult}
+          mpiScaling={mpiScaling}
+          weakScaling={weakScaling}
+          dataset={selectedDs}
+        />
 
         <section className="zone">
           <div className="zone-head">

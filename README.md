@@ -71,6 +71,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/uvicorn backend.main:app --port 8000      # API (needs `make` first)
 cd frontend && npm install && npm run dev            # UI at http://127.0.0.1:5173
 ```
+The **Evaluation** tab can launch MPI and hybrid runs live (`POST /api/analyze/mpi`, which shells out to `mpirun`) and shows the strong/weak scaling CSVs. See `docs/DEMO_SCRIPT.md` for a walkthrough.
+
 Optional: `scripts/build_presentation.py` additionally needs `python-pptx` and `matplotlib`.
 
 ## 6. Branch & Tag Strategy

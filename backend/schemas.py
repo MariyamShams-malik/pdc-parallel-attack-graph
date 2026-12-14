@@ -138,6 +138,36 @@ class RemediateResponse(BaseModel):
     efficiency_pct: Optional[float] = None
 
 
+class MpiAnalyzeRequest(BaseModel):
+    dataset: str = "large"
+    ranks: int = Field(default=4, ge=1, le=32)
+    omp_threads: int = Field(default=1, ge=1, le=16)
+    queries: int = Field(default=1000, ge=10, le=20000)
+    verify: bool = True
+
+
+class MpiAnalyzeResponse(BaseModel):
+    dataset: str
+    paradigm: str
+    ranks: int
+    omp_threads: int
+    workers: int
+    queries: int
+    paths_found: int
+    num_nodes: int
+    num_edges: int
+    verified: Optional[bool] = None
+    seq_reach_ms: float
+    mpi_reach_ms: float
+    reach_comm_ms: float
+    reach_speedup: Optional[float] = None
+    seq_batch_ms: float
+    mpi_batch_ms: float
+    batch_comm_ms: float
+    batch_speedup: Optional[float] = None
+    batch_efficiency_pct: Optional[float] = None
+
+
 class TelemetryOut(BaseModel):
     id: int
     dataset: str

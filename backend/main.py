@@ -11,12 +11,15 @@ from .c_bridge import BASE_DIR, DATA_ROOT, engine
 from .database import Base, engine as db_engine, get_db
 from .dataset_importer import import_uploaded_dataset
 from .models import TelemetryRun
+from .mpi_runner import analyze_mpi, mpi_available
 from .schemas import (
     BatchAnalyzeRequest,
     BatchAnalyzeResponse,
     ChokePointAnalyzeRequest,
     ChokePointAnalyzeResponse,
     DatasetInfo,
+    MpiAnalyzeRequest,
+    MpiAnalyzeResponse,
     NodeItem,
     PathAnalyzeRequest,
     PathAnalyzeResponse,
@@ -49,6 +52,7 @@ def health():
         "datasets": engine.list_datasets(),
         "cpu_count": os.cpu_count() or 1,
         "platform": platform.machine(),
+        "mpi_available": mpi_available(),
     }
 
 
@@ -228,6 +232,76 @@ def simulate_remediation(req: RemediateRequest, db: Session = Depends(get_db)):
     db.add(row)
     db.commit()
     return res
+
+
+@app.post("/api/analyze/mpi", response_model=MpiAnalyzeResponse)
+def analyze_mpi_endpoint(req: MpiAnalyzeRequest, db: Session = Depends(get_db)):
+    try:
+        res = analyze_mpi(req.dataset, req.ranks, req.omp_threads, req.queries, req.verify)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    summary = (
+        f"{res['paradigm']} {res['ranks']}R x {res['omp_threads']}T: "
+        f"{res['paths_found']}/{res['queries']} paths"
+        + ("" if res["verified"] is None else (", verified" if res["verified"] else ", MISMATCH"))
+    )
+    row = TelemetryRun(
+        dataset=req.dataset,
+        operation="mpi_batch",
+        mode="hybrid" if req.omp_threads > 1 else "mpi",
+        threads=res["workers"],
+        num_nodes=res["num_nodes"],
+        num_edges=res["num_edges"],
+        queries=res["queries"],
+        elapsed_ms=res["mpi_batch_ms"],
+        baseline_ms=res["seq_batch_ms"],
+        speedup=res["batch_speedup"],
+        efficiency_pct=res["batch_efficiency_pct"],
+        summary_text=summary,
+    )
+    db.add(row)
+    db.commit()
+    return res
+
+
+def _read_csv_rows(name: str, int_cols, float_cols):
+    csv_path = os.path.join(BASE_DIR, "benchmarks", name)
+    if not os.path.exists(csv_path):
+        return []
+    with open(csv_path, "r", newline="") as f:
+        rows = []
+        for r in csv.DictReader(f):
+            row = dict(r)
+            for c in int_cols:
+                row[c] = int(r[c])
+            for c in float_cols:
+                row[c] = float(r[c])
+            rows.append(row)
+        return rows
+
+
+@app.get("/api/scaling/mpi")
+def get_mpi_scaling_csv():
+    return _read_csv_rows(
+        "mpi_scaling.csv",
+        ["V", "E", "K", "ranks", "omp_threads", "workers"],
+        ["seq_reach_ms", "reach_ms", "reach_speedup", "reach_comm_ms", "seq_batch_ms",
+         "batch_ms", "batch_speedup", "batch_efficiency_pct", "batch_comm_ms"],
+    )
+
+
+@app.get("/api/scaling/weak")
+def get_weak_scaling_csv():
+    return _read_csv_rows(
+        "weak_scaling.csv",
+        ["ranks", "omp_threads", "workers", "K"],
+        ["base_t1_ms", "batch_ms", "weak_efficiency_pct"],
+    )
 
 
 @app.get("/api/telemetry", response_model=List[TelemetryOut])
