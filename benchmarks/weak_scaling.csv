@@ -1,13 +1,13 @@
 dataset,paradigm,ranks,omp_threads,workers,K,base_t1_ms,batch_ms,weak_efficiency_pct
-medium,OpenMP,1,1,1,500,39.043,39.511,98.81
-medium,OpenMP,1,2,2,1000,39.043,41.984,92.99
-medium,OpenMP,1,4,4,2000,39.043,42.064,92.82
-medium,Pure MPI,2,1,2,1000,39.043,49.897,78.25
-medium,Pure MPI,4,1,4,2000,39.043,50.511,77.29
-medium,Hybrid MPI+OMP,2,2,4,2000,39.043,44.501,87.73
-large,OpenMP,1,1,1,500,63.447,66.914,94.82
-large,OpenMP,1,2,2,1000,63.447,70.067,90.55
-large,OpenMP,1,4,4,2000,63.447,86.956,72.96
-large,Pure MPI,2,1,2,1000,63.447,81.221,78.12
-large,Pure MPI,4,1,4,2000,63.447,92.821,68.35
-large,Hybrid MPI+OMP,2,2,4,2000,63.447,107.981,58.76
+medium,OpenMP,1,1,1,500,45.648,42.921,106.35
+medium,OpenMP,1,2,2,1000,45.648,44.739,102.03
+medium,OpenMP,1,4,4,2000,45.648,53.496,85.33
+medium,Pure MPI,2,1,2,1000,45.648,46.885,97.36
+medium,Pure MPI,4,1,4,2000,45.648,52.457,87.02
+medium,Hybrid MPI+OMP,2,2,4,2000,45.648,44.602,102.34
+large,OpenMP,1,1,1,500,76.764,74.061,103.65
+large,OpenMP,1,2,2,1000,76.764,82.827,92.68
+large,OpenMP,1,4,4,2000,76.764,97.764,78.52
+large,Pure MPI,2,1,2,1000,76.764,76.639,100.16
+large,Pure MPI,4,1,4,2000,76.764,104.012,73.8
+large,Hybrid MPI+OMP,2,2,4,2000,76.764,94.762,81.01
